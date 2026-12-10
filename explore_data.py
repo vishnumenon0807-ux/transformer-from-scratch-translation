@@ -1,3 +1,11 @@
+"""
+Step 1: look at the IIT Bombay English-Hindi corpus before building anything.
+
+Run:  python explore_data.py
+Writes a summary to the console and to data/explore_report.txt,
+plus random samples to data/samples.txt (easier to read Hindi there
+than in the Windows console).
+"""
 
 import os
 import random
@@ -8,7 +16,7 @@ from collections import Counter
 
 from datasets import load_dataset
 
-
+# The Windows console often can't print Devanagari without this.
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except AttributeError:
