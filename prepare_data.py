@@ -1,16 +1,34 @@
+"""
+Step 2: clean the IITB English-Hindi corpus, train a SentencePiece tokenizer,
+and save everything as token ids ready for training.
 
+Run:  python prepare_data.py
+      python prepare_data.py --vocab-size 16000 --max-tokens 128
+
+Outputs (all in data/):
+  clean/train.en, clean/train.hi      cleaned training text, one sentence per line
+  clean/valid.*, clean/test.*         normalised but NOT filtered (see below)
+  spm.model, spm.vocab                shared English+Hindi tokenizer
+  train.npz, valid.npz, test.npz      token ids (see save_ids for the format)
+  prepare_report.txt                  what was dropped and why, token stats
+
+The validation and test sets are only normalised, never filtered. If you
+drop hard test sentences your BLEU goes up but stops being comparable with
+anyone else's number on this test set.
+"""
 
 import argparse
 import os
 import random
 import re
 import sys
-import unicodedata
 from collections import Counter
 
 import numpy as np
 import sentencepiece as spm
 from datasets import load_dataset
+
+from text_utils import normalise
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -24,7 +42,6 @@ PAD_ID, UNK_ID, BOS_ID, EOS_ID = 0, 1, 2, 3
 DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 LATIN = re.compile(r"[A-Za-z]")
 CODE_LIKE = re.compile(r"(https?://|www\.|%[sdif]|%\(\w+\)|\{\d*\}|<[^>]+>|_\w+_|\\n|&\w+;)")
-WHITESPACE = re.compile(r"\s+")
 
 report_lines = []
 
@@ -50,16 +67,6 @@ def parse_args():
                    help="max sentences sampled to train the tokenizer")
     p.add_argument("--seed", type=int, default=0)
     return p.parse_args()
-
-
-def normalise(s):
-    """NFC so the same Devanagari letter always has the same code points,
-    then collapse whitespace. Nothing else: no lowercasing, no punctuation changes."""
-    if s is None:
-        return ""
-    s = unicodedata.normalize("NFC", s)
-    s = s.replace("​", "")  # zero-width space shows up in scraped text
-    return WHITESPACE.sub(" ", s).strip()
 
 
 def why_drop(en, hi, args):
