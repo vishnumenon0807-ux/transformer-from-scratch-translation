@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>English → Hindi · transformer from scratch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f6f5f1;
+    --panel: #ffffff;
+    --ink: #1d1d1b;
+    --muted: #6b6a64;
+    --line: #dddad2;
+    --accent: #c2410c;
+    --accent-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615;
+      --panel: #1f1f1d;
+      --ink: #ecebe6;
+      --muted: #9c9a92;
+      --line: #34332f;
+      --accent: #f97316;
+      --accent-ink: #1d1d1b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, sans-serif;
+    line-height: 1.5;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 1.5rem; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 28px; font-size: 0.95rem; }
+
+  .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .panes { grid-template-columns: 1fr; } }
+  .pane {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    display: flex; flex-direction: column;
+    min-height: 260px;
+  }
+  .pane-head {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.8rem; font-weight: 500; letter-spacing: 0.04em;
+    text-transform: uppercase; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  textarea, .output {
+    flex: 1;
+    border: 0; outline: 0; resize: none;
+    background: transparent; color: var(--ink);
+    padding: 14px; font-size: 1.15rem;
+  }
+  textarea { font-family: inherit; }
+  .output {
+    font-family: "Noto Sans Devanagari", "IBM Plex Sans", sans-serif;
+    white-space: pre-wrap;
+  }
+  .output.placeholder { color: var(--muted); font-family: inherit; font-size: 1rem; }
+  .output.error { color: #dc2626; font-family: inherit; font-size: 1rem; }
+  .count { font-family: "IBM Plex Mono", monospace; text-transform: none; letter-spacing: 0; }
+
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+    margin: 16px 0 10px;
+  }
+  button.primary {
+    background: var(--accent); color: var(--accent-ink);
+    border: 0; border-radius: 8px; padding: 10px 22px;
+    font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button.primary:disabled { opacity: 0.6; cursor: wait; }
+  label { color: var(--muted); font-size: 0.9rem; display: inline-flex; align-items: center; gap: 6px; }
+  select, input[type=number] {
+    font: inherit; font-size: 0.9rem; color: var(--ink);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px;
+  }
+  .copy {
+    background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--muted);
+    font: inherit; font-size: 0.75rem; padding: 2px 8px; cursor: pointer; text-transform: none; letter-spacing: 0;
+  }
+  .status { color: var(--muted); font-size: 0.85rem; font-family: "IBM Plex Mono", monospace; }
+
+  .examples { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .examples span { color: var(--muted); font-size: 0.85rem; margin-right: 4px; }
+  .chip {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 12px; font: inherit; font-size: 0.85rem; color: var(--ink); cursor: pointer;
+  }
+  .chip:hover, .copy:hover { border-color: var(--accent); }
+
+  footer { margin-top: 36px; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: 14px; }
+  footer code { font-family: "IBM Plex Mono", monospace; font-size: 0.8rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>English → Hindi</h1>
+  <p class="sub">The 2017 "Attention Is All You Need" encoder-decoder, written from scratch in PyTorch and trained on the IIT Bombay English-Hindi corpus.</p>
+
+  <div class="panes">
+    <div class="pane">
+      <div class="pane-head">English <span class="count" id="count">0 / 2000</span></div>
+      <textarea id="src" maxlength="2000" placeholder="Type a sentence. Each line is translated separately." autofocus></textarea>
+    </div>
+    <div class="pane">
+      <div class="pane-head">Hindi <button class="copy" id="copy" hidden>Copy</button></div>
+      <div class="output placeholder" id="out">The translation appears here.</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="primary" id="go">Translate</button>
+    <label>Decoding
+      <select id="mode">
+        <option value="beam">Beam search</option>
+        <option value="greedy">Greedy</option>
+      </select>
+    </label>
+    <label id="beam-label">Beam size <input type="number" id="beam" value="4" min="1" max="10" style="width:56px"></label>
+    <span class="status" id="status"></span>
+  </div>
+  <div class="status">Ctrl + Enter to translate</div>
+
+  <div class="examples" id="examples">
+    <span>Try:</span>
+  </div>
+
+  <footer id="info">Loading model info…</footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const src = $("src"), out = $("out"), go = $("go"), status = $("status");
+
+const EXAMPLES = [
+  "The weather is very pleasant today.",
+  "Where is the nearest railway station?",
+  "India is a country with many languages.",
+  "The government announced a new scheme for farmers.",
+  "Please close the door when you leave.",
+];
+for (const text of EXAMPLES) {
+  const b = document.createElement("button");
+  b.className = "chip";
+  b.textContent = text;
+  b.onclick = () => { src.value = text; updateCount(); translate(); };
+  $("examples").appendChild(b);
+}
+
+function updateCount() { $("count").textContent = `${src.value.length} / 2000`; }
+src.addEventListener("input", updateCount);
+
+$("mode").onchange = () => { $("beam-label").style.display = $("mode").value === "beam" ? "" : "none"; };
+
+function showOutput(text, cls) {
+  out.className = "output" + (cls ? " " + cls : "");
+  out.textContent = text;
+  $("copy").hidden = cls !== undefined;
+}
+
+async function translate() {
+  const text = src.value;
+  if (!text.trim()) { src.focus(); return; }
+  go.disabled = true;
+  status.textContent = "translating…";
+  try {
+    const res = await fetch("/api/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text,
+        greedy: $("mode").value === "greedy",
+        beam: Math.min(10, Math.max(1, parseInt($("beam").value, 10) || 4)),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Request failed.");
+    showOutput(data.translation);
+    status.textContent = `${data.decoding} · ${data.milliseconds} ms`;
+  } catch (err) {
+    showOutput(err.message || "Could not reach the server.", "error");
+    status.textContent = "";
+  } finally {
+    go.disabled = false;
+  }
+}
+
+go.onclick = translate;
+src.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); translate(); }
+});
+
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(out.textContent);
+    $("copy").textContent = "Copied";
+    setTimeout(() => ($("copy").textContent = "Copy"), 1200);
+  } catch { /* clipboard blocked; nothing to do */ }
+};
+
+fetch("/api/info").then((r) => r.json()).then((i) => {
+  const params = (i.parameters / 1e6).toFixed(1);
+  $("info").innerHTML =
+    `Model: ${i.layers}+${i.layers} layers, d<sub>model</sub> ${i.d_model}, ${i.heads} heads, ` +
+    `${params}M parameters, ${i.vocab_size.toLocaleString()}-token shared vocabulary · ` +
+    `checkpoint step ${i.step ?? "?"} · running on <code>${i.device}</code>`;
+}).catch(() => { $("info").textContent = ""; });
+</script>
+</body>
+</html>
